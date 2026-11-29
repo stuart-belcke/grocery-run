@@ -4499,12 +4499,22 @@ into the details panel and the name grew.
      second carton gets bought.
      UNCHANGED: suggests, never restricts; Enter with nothing highlighted
      still adds exactly what was typed; a lone exact match still hides the
-     list. Pantry's "Add an ingredient" box still has no dropdown — it is
-     the one place a new name is the point.
-     TESTED: six unit tests on id keys; namesuggest.spec drives both boxes
+     list.
+     PANTRY'S "ADD AN INGREDIENT" BOX GOT IT TOO, BEHAVING DIFFERENTLY.
+     An exact name was already safe there (ensureIngredientId returns the
+     existing id), but "Tomatoes" beside "Tomato" minted a second
+     ingredient. Same matcher; PICKING ONE ADDS NOTHING — the ingredient
+     already exists, so it clears the box, clears the store and staples
+     filters, searches for it and opens its row. Enter with nothing
+     highlighted adds the typed name as before. SuggestInput (ui.jsx)
+     grew an `onPick` for this; an Enter that picks calls preventDefault
+     so the box's own Enter-to-add can tell the two apart.
+     TESTED: six unit tests on id keys; namesuggest.spec drives all three boxes
      on smallCatalog (which IS id-keyed), and asserts on what was persisted
      after a round trip that picking a suggestion attaches the add to the
      existing ingredient id rather than minting a second one.
-     Mutation-tested: matching the key again fails 5 unit tests and all 3
-     browser tests.
+     It also checks that a Pantry pick adds no ingredient and opens the row,
+     and that Enter there still adds a new name. Mutation-tested: matching
+     the key again fails 5 unit tests and the 3 List/recipe browser tests;
+     dropping the Pantry's onPick fails its pick test.
      NOT TRIED ON A REAL PHONE.

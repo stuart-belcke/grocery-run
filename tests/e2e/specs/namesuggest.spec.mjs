@@ -101,3 +101,51 @@ test("the recipe editor's ingredient name offers the existing ingredient too", a
     await page.done();
   }
 });
+
+/* The Pantry's "Add an ingredient" box. Picking a suggestion there must NOT
+   add anything — the ingredient already exists — it opens that row. And
+   Enter on a genuinely new name must still add it. */
+test("the Pantry's add box offers a near-miss and picking it opens that row, adding nothing", async () => {
+  const page = await openApp(BASE, { catalog: smallCatalog() });
+  try {
+    await page.tab("Pantry");
+    const before = Object.keys((await page.readCatalog()).ingredients).length;
+    const box = page.getByLabel("Add an ingredient");
+    await box.click();
+    await box.fill("paper towel");
+    await page.waitForTimeout(250);
+    await page.getByRole("option", { name: "Paper towels" }).click();
+    await page.waitForTimeout(400);
+
+    assert.equal(await box.inputValue(), "", "the add box should clear after a pick");
+    assert.equal(await page.getByRole("button", { name: /Edit store and aisles for Paper towels/ }).getAttribute("aria-expanded"), "true", "the picked row did not open");
+    await page.roundTrip();
+    assert.equal(Object.keys((await page.readCatalog()).ingredients).length, before, "picking a suggestion added an ingredient");
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
+
+test("Enter in the Pantry's add box still adds a new name", async () => {
+  const page = await openApp(BASE, { catalog: smallCatalog() });
+  try {
+    await page.tab("Pantry");
+    const box = page.getByLabel("Add an ingredient");
+    await box.click();
+    await box.fill("Broc");
+    await page.waitForTimeout(250);
+    assert.ok((await options(page)).includes("Broccoli"), "no suggestion in the Pantry add box");
+    await box.fill("Broccolini");
+    await page.waitForTimeout(250);
+    await box.press("Enter");
+    await page.waitForTimeout(400);
+    await page.roundTrip();
+    const names = Object.values((await page.readCatalog()).ingredients).map((v) => v.name);
+    assert.ok(names.includes("Broccolini"), `Broccolini was not added: ${JSON.stringify(names)}`);
+    assert.equal(names.filter((n) => n === "Broccoli").length, 1);
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
