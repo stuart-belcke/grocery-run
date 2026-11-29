@@ -6,7 +6,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { C, fontDisplay, fontBody, inputStyle } from "../theme";
 import { Stripe, Btn, Seg, ConfirmDialog, StickyBar, BackToTop, SuggestInput, SearchField, Section, useSticky, useUnsavedWork, FilterMark } from "../ui";
-import { UNASSIGNED, DAYS, MEAL_TYPES, norm, uid, r2, ingredientNames, normalizeCfg, ingredientMatches, existingIngredientSuggestions, splitSuggestion, unitMatches, ensureIngredientId, asArray, planSlotsFor, removeDish, parseRecipeText } from "../lib";
+import { UNASSIGNED, DAYS, MEAL_TYPES, norm, uid, r2, ingredientNames, normalizeCfg, ingredientMatches, ingredientUseCounts, existingIngredientSuggestions, splitSuggestion, unitMatches, ensureIngredientId, asArray, planSlotsFor, removeDish, parseRecipeText } from "../lib";
 import { fetchRecipeFromUrl } from "../recipeImport";
 import { RecipeDetail } from "../RecipeDetail";
 
@@ -492,9 +492,10 @@ export function MealsTab({ data, update, updateCatalog, isGuest }) {
   // would fork into a separate ingredient and shopping-list line.
   const knownItems = useMemo(() => ingredientNames(data), [data]);
 
-  // Matches for the ingredient-name field currently being typed in. Mirrors the
-  // List tab's add-item suggestions: name-substring, hidden once fully typed.
-  const ingMatches = (name) => ingredientMatches(knownItems, name);
+  // Matches for the ingredient-name field currently being typed in — the same
+  // ranked matcher as the List tab's add box (see ingredientMatches).
+  const useCounts = useMemo(() => ingredientUseCounts(data), [data]);
+  const ingMatches = (name) => ingredientMatches(knownItems, name, 5, useCounts);
 
   // Existing ingredients a typed or pasted name probably duplicates. Offered
   // under the row, never applied: the importer forking the catalog nine ways

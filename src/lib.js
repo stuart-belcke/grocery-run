@@ -2884,13 +2884,6 @@ export function usedInRecipes(data, key) {
   return data.recipes.filter((r) => r.ingredients.some((i) => (i.ingredientId || norm(i.name)) === key));
 }
 
-// Type-ahead matches over ingredientNames(). Hidden once the text is already an
-// exact match, since there'd be nothing left to pick.
-//
-// This lived twice, identically: the List tab's add-item field and the recipe
-// editor's ingredient rows. Both steer you onto an existing ingredient rather
-// than forking a spelling variant into its own row, so they have to agree about
-// what counts as a match — which is exactly the argument for one copy.
 /* Existing ingredients that probably MEAN THE SAME THING as a name just
    typed or just pasted in — the other direction from ingredientMatches.
 
@@ -3007,12 +3000,76 @@ export function existingIngredientSuggestions(known, name, limit = 3) {
   return scored.slice(0, limit).map((s) => s.k);
 }
 
-export function ingredientMatches(known, text, limit = 8) {
-  const q = norm(text);
+/* TYPE-AHEAD FOR THE TWO ADD BOXES — the List tab's "Add an item" and the
+   recipe editor's ingredient name. Returns at most `limit` known ingredients,
+   best first, for a dropdown under the field.
+
+   IT MATCHES THE NAME, NOT THE KEY. It used to test `key.includes(text)`,
+   which was the same thing while the key WAS the name. Once ingredients got
+   minted ids ("ing_c45b0s82"), every catalog ingredient stopped matching
+   anything a person could type, and the dropdown only ever offered hand-added
+   extras that never became ingredients — on a real household, close to
+   nothing. The unit tests kept passing because their fixtures used name keys.
+
+   RANKED, BECAUSE ONLY THE FIRST FEW ROWS GET READ. Four tiers:
+     1. the name starts with what was typed        "chi"   -> Chicken breast
+     2. every typed word starts a word in the name "onion" -> Yellow onion,
+        in any order, a plural forgiven             "tomatoes" -> Tomato
+     3. what was typed appears anywhere            "milk"  -> Buttermilk
+        (three letters or more — "c" matching the middle of Broccoli is noise)
+   then, within a tier, the ingredient more recipes use (`uses`, key ->
+   count), then the shorter name, then A-Z. Usage is what separates "Chicken
+   breast" from "Chickpeas" when two letters match both.
+
+   An exact match is still offered when there are others beside it, and
+   hidden when it is the only one — there is nothing left to pick.
+
+   ONE COPY FOR BOTH BOXES. Both steer you onto an existing ingredient rather
+   than forking a spelling variant into its own row, so they have to agree
+   about what counts as a match. */
+const depluralize = (w) =>
+  w.length > 4 && w.endsWith("ies") ? w.slice(0, -3) + "y"
+  : w.length > 4 && /(oes|ches|shes|xes|sses)$/.test(w) ? w.slice(0, -2)
+  : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1)
+  : w;
+const startsWord = (words, t) => {
+  const s = depluralize(t);
+  return words.some((w) => w.startsWith(t) || w.startsWith(s));
+};
+export function ingredientMatches(known, text, limit = 5, uses = null) {
+  const q = norm(text).replace(/\s+/g, " ");
   if (!q) return [];
-  const m = known.filter((k) => k.key.includes(q));
-  if (m.length === 1 && m[0].key === q) return [];
-  return m.slice(0, limit);
+  const qw = q.split(" ");
+  const scored = [];
+  for (const k of known) {
+    const n = norm(k.name).replace(/\s+/g, " ");
+    if (!n) continue;
+    let tier = 0;
+    if (n.startsWith(q)) tier = 1;
+    else if (qw.every((t) => startsWord(n.split(" "), t))) tier = 2;
+    else if (q.length >= 3 && n.includes(q)) tier = 3;
+    if (tier) scored.push({ k, tier, n, use: (uses && uses[k.key]) || 0 });
+  }
+  if (scored.length === 1 && scored[0].n === q) return [];
+  scored.sort((a, b) => a.tier - b.tier || b.use - a.use || a.n.length - b.n.length || a.n.localeCompare(b.n));
+  return scored.slice(0, limit).map((s) => s.k);
+}
+
+// How many recipes use each ingredient, key -> count. ingredientMatches ranks
+// by it, so the thing you actually cook with comes first.
+export function ingredientUseCounts(data) {
+  const counts = {};
+  for (const r of asArray(data && data.recipes)) {
+    const seen = new Set();
+    for (const i of asArray(r && r.ingredients)) {
+      const key = i && (i.ingredientId || norm(i.name));
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+  }
+  return counts;
 }
 
 // The Pantry tab's visible rows: search text, one default store, staples

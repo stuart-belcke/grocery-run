@@ -62,6 +62,7 @@ import {
   ingredientNames,
   needsKeyMigration,
   ingredientMatches,
+  ingredientUseCounts,
   filterIngredients,
   withStapleNeed,
   staplesInMeals,
@@ -449,6 +450,73 @@ test("ingredientMatches finds substrings and caps the list", () => {
   assert.deepEqual(ingredientMatches(known, "milk").map((k) => k.key), ["milk", "buttermilk"]);
   assert.deepEqual(ingredientMatches(known, ""), []);
   assert.equal(ingredientMatches(known, "m", 1).length, 1);
+});
+
+test("ingredientMatches matches the NAME when the key is a minted id", () => {
+  // The bug this replaced: it searched the key, and a real catalog's keys are
+  // "ing_..." ids, so typing "milk" found nothing at all.
+  const known = [
+    { key: "ing_a1b2c3d4", name: "Milk" },
+    { key: "ing_e5f6g7h8", name: "Chicken breast" },
+  ];
+  assert.deepEqual(ingredientMatches(known, "mil").map((k) => k.name), ["Milk"]);
+  assert.deepEqual(ingredientMatches(known, "Chick").map((k) => k.name), ["Chicken breast"]);
+  assert.deepEqual(ingredientMatches(known, "ing_"), [], "an id is not something a person types");
+});
+
+test("ingredientMatches ranks name-start, then word-start, then anywhere", () => {
+  const known = [
+    { key: "ing_1", name: "Buttermilk" },
+    { key: "ing_2", name: "Coconut milk" },
+    { key: "ing_3", name: "Milk" },
+    { key: "ing_4", name: "Milk chocolate" },
+  ];
+  assert.deepEqual(ingredientMatches(known, "milk").map((k) => k.name), ["Milk", "Milk chocolate", "Coconut milk", "Buttermilk"]);
+  // Mid-word matches wait for three letters: "m" is not a reason to offer Buttermilk.
+  assert.deepEqual(ingredientMatches(known, "mi").map((k) => k.name), ["Milk", "Milk chocolate", "Coconut milk"]);
+});
+
+test("ingredientMatches takes words in any order and forgives a plural", () => {
+  const known = [
+    { key: "ing_1", name: "Red onion" },
+    { key: "ing_2", name: "Yellow onion" },
+    { key: "ing_3", name: "Tomato" },
+    { key: "ing_4", name: "Eggs" },
+    { key: "ing_5", name: "Berry jam" },
+  ];
+  const names = (t) => ingredientMatches(known, t).map((k) => k.name);
+  assert.deepEqual(names("onion red"), ["Red onion"]);
+  assert.deepEqual(names("on"), ["Red onion", "Yellow onion"]);
+  assert.deepEqual(names("tomatoes"), ["Tomato"]);
+  assert.deepEqual(names("egg"), ["Eggs"]);
+  assert.deepEqual(names("berries"), ["Berry jam"]);
+  assert.deepEqual(names("xyz"), []);
+});
+
+test("ingredientMatches puts the ingredient more recipes use first within a tier", () => {
+  const known = [
+    { key: "ing_1", name: "Chickpeas" },
+    { key: "ing_2", name: "Chicken breast" },
+    { key: "ing_3", name: "Chives" },
+  ];
+  assert.deepEqual(ingredientMatches(known, "ch").map((k) => k.name), ["Chives", "Chickpeas", "Chicken breast"], "no usage: shorter first");
+  assert.deepEqual(ingredientMatches(known, "ch", 5, { ing_2: 3, ing_1: 1 }).map((k) => k.name), ["Chicken breast", "Chickpeas", "Chives"]);
+});
+
+test("ingredientMatches offers a couple, not the whole catalog", () => {
+  const known = Array.from({ length: 30 }, (_, i) => ({ key: `ing_${i}`, name: `Cheese ${i}` }));
+  assert.equal(ingredientMatches(known, "che").length, 5);
+});
+
+test("ingredientUseCounts counts recipes, not lines", () => {
+  const data = {
+    recipes: [
+      { ingredients: [{ ingredientId: "ing_1", name: "Salt" }, { ingredientId: "ing_1", name: "Salt" }, { name: "Garlic" }] },
+      { ingredients: [{ ingredientId: "ing_1", name: "Salt" }] },
+    ],
+  };
+  assert.deepEqual(ingredientUseCounts(data), { ing_1: 2, garlic: 1 });
+  assert.deepEqual(ingredientUseCounts({}), {});
 });
 
 test("ingredientMatches hides an exact single match", () => {

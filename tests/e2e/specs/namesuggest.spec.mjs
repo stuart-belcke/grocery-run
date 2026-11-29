@@ -1,0 +1,103 @@
+/* Suggesting an existing ingredient as you type a name — the List tab's
+   "Add an item" box and the recipe editor's ingredient rows.
+
+   THE BUG THIS GUARDS: the matcher compared what you typed against the
+   ingredient's KEY, and once ingredients got minted ids ("ing_…") no catalog
+   ingredient could ever match. The dropdown showed nothing for a real
+   household, and the unit tests stayed green because their fixtures used
+   name keys. smallCatalog() goes through seedCatalog, so its keys are real
+   minted ids — the shape a phone actually has.
+
+   The ranking itself is unit-tested in lib.js. What needs a browser is that
+   the list appears, says what is already on the list, and that picking one
+   ATTACHES the hand-add to the existing ingredient rather than forking a
+   second row — asserted on what was persisted, after a round trip. */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openApp, assertNoPageErrors } from "../harness.mjs";
+import { smallCatalog } from "../fixtures.mjs";
+
+const BASE = process.env.E2E_BASE_URL;
+const options = (page) => page.locator('[role="option"]').allTextContents();
+
+test("typing part of a name on the List offers the existing ingredient, with its store", async () => {
+  const cat = smallCatalog();
+  assert.ok(Object.keys(cat.ingredients).every((k) => k.startsWith("ing_")), "fixture is not id-keyed; this test would prove nothing");
+  const page = await openApp(BASE, { catalog: cat });
+  try {
+    await page.tab("List");
+    const box = page.getByLabel("Add shopping item");
+    await box.click();
+    await box.fill("chick");
+    await page.waitForTimeout(250);
+    const opts = await options(page);
+    assert.equal(opts.length, 1, `expected one match: ${JSON.stringify(opts)}`);
+    assert.match(opts[0], /Chicken breast/);
+    assert.match(opts[0], /Aldi/);
+
+    // A word inside the name, and a plural, both find it.
+    await box.fill("rice");
+    await page.waitForTimeout(250);
+    assert.ok((await options(page)).some((o) => /Jasmine rice/.test(o)), "word-start match missing");
+    await box.fill("towel");
+    await page.waitForTimeout(250);
+    assert.ok((await options(page)).some((o) => /Paper towels/.test(o)), "singular did not find the plural");
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
+
+test("picking a suggestion attaches the add to the existing ingredient", async () => {
+  const cat = smallCatalog();
+  const towelId = Object.entries(cat.ingredients).find(([, v]) => v.name === "Paper towels")[0];
+  const page = await openApp(BASE, { catalog: cat });
+  try {
+    await page.tab("List");
+    const box = page.getByLabel("Add shopping item");
+    await box.click();
+    await box.fill("paper t");
+    await page.waitForTimeout(250);
+    await page.getByRole("option", { name: /Paper towels/ }).click();
+    assert.equal(await box.inputValue(), "Paper towels");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.waitForTimeout(400);
+    await page.roundTrip();
+
+    const extras = (await page.readState()).list.extras || {};
+    assert.deepEqual(Object.keys(extras), [towelId], `the add did not attach to the existing id: ${JSON.stringify(extras)}`);
+    const config = (await page.readCatalog()).ingredients;
+    assert.equal(Object.values(config).filter((v) => /paper towel/i.test(v.name)).length, 1, "a second Paper towels ingredient was minted");
+
+    // Now it is on the list, the dropdown says so.
+    await page.tab("List");
+    await box.click();
+    await box.fill("paper");
+    await page.waitForTimeout(250);
+    const opts = await options(page);
+    assert.ok(opts.some((o) => /Paper towels/.test(o) && /on list/.test(o)), `no "on list" tag: ${JSON.stringify(opts)}`);
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
+
+test("the recipe editor's ingredient name offers the existing ingredient too", async () => {
+  const page = await openApp(BASE, { catalog: smallCatalog() });
+  try {
+    await page.tab("Recipes");
+    await page.getByRole("button", { name: /^Add a meal$/ }).click();
+    const details = page.getByRole("button", { name: /^Recipe details/ });
+    if ((await details.getAttribute("aria-expanded")) === "false") await details.click();
+    await page.waitForTimeout(300);
+    const field = page.getByPlaceholder("Ingredient", { exact: true }).first();
+    await field.click();
+    await field.fill("broc");
+    await page.waitForTimeout(250);
+    assert.ok((await options(page)).some((o) => /Broccoli/.test(o)), "no suggestion in the recipe editor");
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});

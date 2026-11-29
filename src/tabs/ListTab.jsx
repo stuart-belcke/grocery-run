@@ -6,7 +6,7 @@
 import { useState, useMemo, useRef, useLayoutEffect } from "react";
 import { C, fontDisplay, fontBody, inputStyle } from "../theme";
 import { Stripe, Btn, Seg, ConfirmDialog, ChoiceDialog, InfoDot, StickyBar, BackToTop, SuggestInput, useSticky, FilterMark, HaveNeed } from "../ui";
-import { ADDED_SOURCE, UNASSIGNED, keyForName, aisleKey, unitKeyFor, r2, normalizeCfg, ingredientIdByName, ensureIngredientId, aisleFor, aggregateItems, qtyLabel, unitMatches, ingredientNames, ingredientMatches, storeFor, listSections, cap, commonUnitFor, ingredientNameFor, setIngredientCfg, staplesInMeals, withStapleNeed } from "../lib";
+import { ADDED_SOURCE, UNASSIGNED, keyForName, aisleKey, unitKeyFor, r2, normalizeCfg, ingredientIdByName, ensureIngredientId, aisleFor, aggregateItems, qtyLabel, unitMatches, ingredientNames, ingredientMatches, ingredientUseCounts, storeFor, listSections, cap, commonUnitFor, ingredientNameFor, setIngredientCfg, staplesInMeals, withStapleNeed } from "../lib";
 
 export function ListTab({ data, update, updateCatalog, isGuest }) {
   const [view, setView] = useSticky("list.view", "store");
@@ -51,7 +51,11 @@ export function ListTab({ data, update, updateCatalog, isGuest }) {
   // Live-filtered ingredient matches for the "add shopping item" field. A custom
   // dropdown (rather than a native <datalist>, which renders unreliably) so it
   // always shows as you type and matches the Pantry tab's search feel.
-  const suggestions = useMemo(() => ingredientMatches(knownItems, extra.name), [knownItems, extra.name]);
+  const useCounts = useMemo(() => ingredientUseCounts(data), [data]);
+  const suggestions = useMemo(() => ingredientMatches(knownItems, extra.name, 5, useCounts), [knownItems, extra.name, useCounts]);
+  // Which suggestions are already on this trip's list, so the dropdown can say
+  // so — picking one of those is how a second carton of milk gets bought.
+  const onListKeys = useMemo(() => new Set(items.map((it) => it.key)), [items]);
   // The staples this week's meals use, A-Z — see staplesInMeals.
   const staples = useMemo(() => staplesInMeals(data), [data]);
   const staplesNeeded = staples.filter((s) => data.stapleNeeds?.[s.key]).length;
@@ -976,6 +980,7 @@ export function ListTab({ data, update, updateCatalog, isGuest }) {
                         }}
                       >
                         <span style={{ fontWeight: 500 }}>{k.name}</span>
+                        {onListKeys.has(k.key) && <span style={{ fontSize: 12, color: C.green, fontWeight: 600 }}>on list</span>}
                         {store !== UNASSIGNED && <span style={{ marginLeft: "auto", fontSize: 12, color: C.faint }}>{store}</span>}
                       </button>
                     </li>

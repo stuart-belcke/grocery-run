@@ -4476,3 +4476,35 @@ into the details panel and the name grew.
      NOT TRIED ON A REAL PHONE: iOS momentum scrolling and the rubber-band
      bounce at the bottom of a page both produce small upward scrolls; the
      40px threshold is meant to absorb them.
+
+136. [DONE] THE ADD-ITEM DROPDOWN FOUND NOTHING. Asked for as "improve the
+     suggested items as you type — a drop down of a couple possible
+     matches". The dropdown under the List's "Add an item" box and the
+     recipe editor's ingredient name already existed (items 11 and 15); it
+     just never showed anything a real household had.
+     THE BUG: ingredientMatches compared what you typed against the
+     ingredient's KEY. That was the same as its name until ingredients got
+     minted ids ("ing_c45b0s82"); from then on no catalog ingredient could
+     match, and only hand-added extras that never became ingredients were
+     ever offered. The unit tests stayed green because their fixtures used
+     name keys, and no browser test looked at the name dropdown at all.
+     NOW IT MATCHES THE NAME, RANKED, AT MOST 5. Name starts with what was
+     typed, then every typed word starts a word in the name (any order —
+     "onion red" finds Red onion — with a plural forgiven, "tomatoes" finds
+     Tomato), then the typed text anywhere in the name, but only from three
+     letters ("c" matching the middle of Broccoli is noise). Within a tier:
+     the ingredient more recipes use (ingredientUseCounts), then the shorter
+     name, then A-Z. The List's dropdown also tags a match that is already
+     on this trip's list "on list", since picking that one again is how a
+     second carton gets bought.
+     UNCHANGED: suggests, never restricts; Enter with nothing highlighted
+     still adds exactly what was typed; a lone exact match still hides the
+     list. Pantry's "Add an ingredient" box still has no dropdown — it is
+     the one place a new name is the point.
+     TESTED: six unit tests on id keys; namesuggest.spec drives both boxes
+     on smallCatalog (which IS id-keyed), and asserts on what was persisted
+     after a round trip that picking a suggestion attaches the add to the
+     existing ingredient id rather than minting a second one.
+     Mutation-tested: matching the key again fails 5 unit tests and all 3
+     browser tests.
+     NOT TRIED ON A REAL PHONE.
