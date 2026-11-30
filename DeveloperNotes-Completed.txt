@@ -4532,4 +4532,4 @@ into the details panel and the name grew.
      dropping the Pantry's onPick fails its pick test; restoring the old
      whole-phrase searches fails the 3 browser tests for them, and dropping
      the across-name-and-ingredients step fails 2 unit tests.
-     NOT TRIED ON A REAL PHONE.
+     TRIED ON A REAL PHONE by the owner after it deployed: works.
