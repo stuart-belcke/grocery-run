@@ -77,7 +77,13 @@ jobs:
   # until every one of these has passed (see its `needs:`).
   checks:
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    # PINNED, NOT ubuntu-latest. `latest` moved to Ubuntu 26.04 and
+    # playwright-core 1.56.1 refuses to install Chromium's system libraries
+    # there ("Playwright does not support chromium on ubuntu26.04-x64"), so
+    # every run failed before a single e2e test — and deploy needs this job.
+    # Move it forward together with a playwright-core that lists the newer
+    # Ubuntu as supported.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
 
