@@ -16,7 +16,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openApp, assertNoPageErrors } from "../harness.mjs";
-import { smallCatalog } from "../fixtures.mjs";
+import { smallCatalog, cleanCatalog } from "../fixtures.mjs";
 
 const BASE = process.env.E2E_BASE_URL;
 const options = (page) => page.locator('[role="option"]').allTextContents();
@@ -144,6 +144,77 @@ test("Enter in the Pantry's add box still adds a new name", async () => {
     const names = Object.values((await page.readCatalog()).ingredients).map((v) => v.name);
     assert.ok(names.includes("Broccolini"), `Broccolini was not added: ${JSON.stringify(names)}`);
     assert.equal(names.filter((n) => n === "Broccoli").length, 1);
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
+
+/* THE THREE FILTERING SEARCHES — Recipes, the Plan tab's meal picker, and
+   the Pantry's search — now share nameMatchTier / searchRecipes with the add
+   boxes. On the shipped catalog the old whole-phrase search found nothing for
+   "chicken rice"; no single name holds that phrase, but Chicken Stir-Fry has
+   both words between its name and its ingredients. */
+const recipeNameById = (cat) => Object.fromEntries(Object.values(cat.recipes).map((r) => [r.id, r.name]));
+const cardOrder = async (page, cat) => {
+  const names = recipeNameById(cat);
+  return page.evaluate(() => [...document.querySelectorAll("[data-recipe-card]")].map((e) => e.getAttribute("data-recipe-card")))
+    .then((ids) => ids.map((id) => names[id]));
+};
+
+test("Recipes search matches words across name and ingredients, name matches first", async () => {
+  const cat = cleanCatalog();
+  const page = await openApp(BASE, { catalog: cat });
+  try {
+    await page.tab("Recipes");
+    const box = page.getByLabel("Search meals or ingredients");
+    await box.fill("chicken rice");
+    await page.waitForTimeout(400);
+    const hits = await cardOrder(page, cat);
+    assert.ok(hits.includes("Chicken Stir-Fry"), `"chicken rice" missed Chicken Stir-Fry: ${JSON.stringify(hits)}`);
+
+    await box.fill("lemon");
+    await page.waitForTimeout(400);
+    const lemon = await cardOrder(page, cat);
+    const firstIngredientOnly = lemon.findIndex((n) => !/lemon/i.test(n));
+    assert.ok(firstIngredientOnly > 0, `expected name matches first: ${JSON.stringify(lemon)}`);
+    assert.ok(lemon.slice(firstIngredientOnly).every((n) => !/lemon/i.test(n)), `a name match came after an ingredient-only one: ${JSON.stringify(lemon)}`);
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
+
+test("the Plan tab's meal picker searches the same way", async () => {
+  const page = await openApp(BASE, { catalog: cleanCatalog() });
+  try {
+    await page.tab("Plan");
+    const start = page.locator("button").filter({ hasText: /^Start planning$/ }).first();
+    if (await start.count()) { await start.click(); await page.waitForTimeout(400); }
+    await page.getByLabel("Choose a meal for Mon").click();
+    await page.waitForTimeout(400);
+    await page.getByLabel("Search meals").fill("chicken rice");
+    await page.waitForTimeout(400);
+    const picker = page.locator('[aria-label="Choose a meal for Mon"]').last();
+    const text = await picker.textContent();
+    assert.match(text, /Chicken Stir-Fry/, "the picker missed Chicken Stir-Fry");
+    assert.doesNotMatch(text, /Nothing matches/);
+    assertNoPageErrors(page, assert);
+  } finally {
+    await page.done();
+  }
+});
+
+test("the Pantry search forgives a plural", async () => {
+  const page = await openApp(BASE, { catalog: smallCatalog() });
+  try {
+    await page.tab("Pantry");
+    await page.getByLabel("Search ingredients").fill("paper towel");
+    await page.waitForTimeout(400);
+    assert.equal(await page.getByRole("button", { name: /Edit store and aisles for Paper towels/ }).count(), 1);
+    await page.getByLabel("Search ingredients").fill("broccolis");
+    await page.waitForTimeout(400);
+    assert.equal(await page.getByRole("button", { name: /Edit store and aisles for Broccoli/ }).count(), 1, "plural search missed Broccoli");
     assertNoPageErrors(page, assert);
   } finally {
     await page.done();

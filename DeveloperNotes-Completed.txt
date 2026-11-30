@@ -4509,6 +4509,19 @@ into the details panel and the name grew.
      highlighted adds the typed name as before. SuggestInput (ui.jsx)
      grew an `onPick` for this; an Enter that picks calls preventDefault
      so the box's own Enter-to-add can tell the two apart.
+     AND THE THREE FILTERING SEARCHES — Recipes, the Plan tab's meal picker
+     and the Pantry's search — now match the same way. Each wanted the whole
+     typed phrase as one substring: "chicken rice" found nothing on the
+     shipped catalog (no single name holds the phrase), "tomatoes" missed
+     Tomato. nameMatchTier in lib.js is the one definition of a name match
+     every box uses. searchRecipes, which replaced two copied lines in
+     MealsTab and WeekTab, matches the name first, then every word across
+     the name and the ingredients, then inside an ingredient from three
+     letters — name matches listed first, A-Z kept within each. On the
+     shipped catalog "chicken rice" now finds 3, "garlic lemon" 7 (both 0
+     before). DELIBERATE NARROWING: one or two letters now only match at
+     the start of a word — "re" no longer finds Bread. Settings' help
+     search already wanted every word, and was left alone.
      TESTED: six unit tests on id keys; namesuggest.spec drives all three boxes
      on smallCatalog (which IS id-keyed), and asserts on what was persisted
      after a round trip that picking a suggestion attaches the add to the
@@ -4516,5 +4529,7 @@ into the details panel and the name grew.
      It also checks that a Pantry pick adds no ingredient and opens the row,
      and that Enter there still adds a new name. Mutation-tested: matching
      the key again fails 5 unit tests and the 3 List/recipe browser tests;
-     dropping the Pantry's onPick fails its pick test.
+     dropping the Pantry's onPick fails its pick test; restoring the old
+     whole-phrase searches fails the 3 browser tests for them, and dropping
+     the across-name-and-ingredients step fails 2 unit tests.
      NOT TRIED ON A REAL PHONE.

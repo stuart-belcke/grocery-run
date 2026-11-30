@@ -7,7 +7,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { C, fontDisplay, fontBody, inputStyle } from "../theme";
 import { Stripe, Btn, ConfirmDialog, SearchField, Seg, useSticky } from "../ui";
-import { MEAL_TYPES, norm, planStageOf, plannedMealCount, daysInOrder, asArray, unplannedMeals, r2, removeDish, replaceDish } from "../lib";
+import { MEAL_TYPES, planStageOf, searchRecipes, plannedMealCount, daysInOrder, asArray, unplannedMeals, r2, removeDish, replaceDish } from "../lib";
 import { RecipeDetail } from "../RecipeDetail";
 
 /* The meal-type column, and the indent that lines everything under it up
@@ -279,9 +279,9 @@ export function WeekTab({ data, update, isGuest }) {
      wrong. */
   const pickGroups = useMemo(() => {
     if (!picker) return [];
-    const q = norm(pickQuery);
-    const match = (r) => !q || norm(r.name).includes(q) || r.ingredients.some((i) => norm(i.name).includes(q));
-    let hits = recipesSorted.filter(match);
+    // The Recipes tab's search, so a word that finds a meal there finds it
+    // here. Best match first; the grouping below keeps that order.
+    let hits = searchRecipes(recipesSorted, pickQuery);
 
     /* WHAT IS ALREADY ON THIS MEAL IS NOT OFFERED AGAIN when the pick would
        JOIN it — the same dish twice on one dinner is not a plan, it is a

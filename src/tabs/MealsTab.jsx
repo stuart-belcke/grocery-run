@@ -6,7 +6,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { C, fontDisplay, fontBody, inputStyle } from "../theme";
 import { Stripe, Btn, Seg, ConfirmDialog, StickyBar, BackToTop, SuggestInput, SearchField, Section, useSticky, useUnsavedWork, FilterMark } from "../ui";
-import { UNASSIGNED, DAYS, MEAL_TYPES, norm, uid, r2, ingredientNames, normalizeCfg, ingredientMatches, ingredientUseCounts, existingIngredientSuggestions, splitSuggestion, unitMatches, ensureIngredientId, asArray, planSlotsFor, removeDish, parseRecipeText } from "../lib";
+import { UNASSIGNED, DAYS, MEAL_TYPES, norm, uid, r2, ingredientNames, normalizeCfg, ingredientMatches, ingredientUseCounts, searchRecipes, existingIngredientSuggestions, splitSuggestion, unitMatches, ensureIngredientId, asArray, planSlotsFor, removeDish, parseRecipeText } from "../lib";
 import { fetchRecipeFromUrl } from "../recipeImport";
 import { RecipeDetail } from "../RecipeDetail";
 
@@ -764,12 +764,9 @@ export function MealsTab({ data, update, updateCatalog, isGuest }) {
   };
 
   const sorted = [...data.recipes].sort((a, b) => a.name.localeCompare(b.name));
+  // searchRecipes: name matches first, then ingredient-only ones, A-Z within each.
   const q = norm(query);
-  const visible = sorted.filter(
-    (r) =>
-      (!easyOnly || r.easy) &&
-      (!q || norm(r.name).includes(q) || r.ingredients.some((i) => norm(i.name).includes(q)))
-  );
+  const visible = searchRecipes(sorted, query).filter((r) => !easyOnly || r.easy);
 
   return (
     <div>

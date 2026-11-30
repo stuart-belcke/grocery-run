@@ -63,6 +63,9 @@ import {
   needsKeyMigration,
   ingredientMatches,
   ingredientUseCounts,
+  nameMatchTier,
+  recipeMatchTier,
+  searchRecipes,
   filterIngredients,
   withStapleNeed,
   staplesInMeals,
@@ -508,6 +511,49 @@ test("ingredientMatches offers a couple, not the whole catalog", () => {
   assert.equal(ingredientMatches(known, "che").length, 5);
 });
 
+test("nameMatchTier: start, then words in any order, then anywhere from three letters", () => {
+  assert.equal(nameMatchTier("Chicken breast", "chi"), 1);
+  assert.equal(nameMatchTier("Red onion", "onion red"), 2);
+  assert.equal(nameMatchTier("Tomato", "tomatoes"), 2);
+  assert.equal(nameMatchTier("Buttermilk", "milk"), 3);
+  assert.equal(nameMatchTier("Broccoli", "c"), 0, "one letter mid-word is noise");
+  assert.equal(nameMatchTier("Broccoli", ""), 0);
+  assert.equal(nameMatchTier("Salt", "pepper"), 0);
+});
+
+const recipesFixture = () => [
+  { name: "Beef chili", ingredients: [{ name: "Ground beef" }, { name: "Tomato" }] },
+  { name: "Chicken stir-fry", ingredients: [{ name: "Chicken breast" }, { name: "Jasmine rice" }] },
+  { name: "Tomato soup", ingredients: [{ name: "Tomato" }, { name: "Cream" }] },
+  { name: "Weeknight pasta", ingredients: [{ name: "Spaghetti" }, { name: "Cherry tomatoes" }] },
+];
+const searchNames = (q) => searchRecipes(recipesFixture(), q).map((r) => r.name);
+
+test("searchRecipes puts name matches above ingredient-only matches, A-Z kept within each", () => {
+  assert.deepEqual(searchNames("tomato"), ["Tomato soup", "Beef chili", "Weeknight pasta"]);
+  assert.deepEqual(searchNames("tomatoes"), ["Tomato soup", "Beef chili", "Weeknight pasta"], "the plural finds Tomato too");
+});
+
+test("searchRecipes matches words across the name and the ingredients, in any order", () => {
+  // The old search wanted "chicken rice" as one phrase and found nothing.
+  assert.deepEqual(searchNames("chicken rice"), ["Chicken stir-fry"]);
+  assert.deepEqual(searchNames("rice chicken"), ["Chicken stir-fry"]);
+  assert.deepEqual(searchNames("beef cream"), []);
+});
+
+test("searchRecipes returns everything, in order, for an empty query", () => {
+  assert.deepEqual(searchNames(""), recipesFixture().map((r) => r.name));
+  assert.deepEqual(searchNames("   "), recipesFixture().map((r) => r.name));
+  assert.equal(recipeMatchTier({ name: "x", ingredients: [] }, ""), 1);
+});
+
+test("filterIngredients' search forgives a plural and word order", () => {
+  const d = listData();
+  const known = [{ key: "a", name: "Red onion" }, { key: "b", name: "Tomato" }, { key: "c", name: "Milk" }];
+  assert.deepEqual(filterIngredients(d, known, { query: "onion red" }).map((k) => k.key), ["a"]);
+  assert.deepEqual(filterIngredients(d, known, { query: "tomatoes" }).map((k) => k.key), ["b"]);
+});
+
 test("ingredientUseCounts counts recipes, not lines", () => {
   const data = {
     recipes: [
@@ -537,7 +583,10 @@ test("filterIngredients combines search, store and staples", () => {
   assert.deepEqual(filterIngredients(d, known, {}).map((k) => k.key), ["milk", "bread", "salt"]);
   assert.deepEqual(filterIngredients(d, known, { store: "Aldi" }).map((k) => k.key), ["bread"]);
   assert.deepEqual(filterIngredients(d, known, { staplesOnly: true }).map((k) => k.key), ["salt"]);
-  assert.deepEqual(filterIngredients(d, known, { query: "re" }).map((k) => k.key), ["bread"]);
+  assert.deepEqual(filterIngredients(d, known, { query: "rea" }).map((k) => k.key), ["bread"]);
+  // Two letters only match at the start of a word (nameMatchTier's floor).
+  assert.deepEqual(filterIngredients(d, known, { query: "re" }), []);
+  assert.deepEqual(filterIngredients(d, known, { query: "br" }).map((k) => k.key), ["bread"]);
   assert.deepEqual(filterIngredients(d, known, { query: "z" }), []);
 });
 

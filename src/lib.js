@@ -3000,33 +3000,6 @@ export function existingIngredientSuggestions(known, name, limit = 3) {
   return scored.slice(0, limit).map((s) => s.k);
 }
 
-/* TYPE-AHEAD FOR THE TWO ADD BOXES — the List tab's "Add an item" and the
-   recipe editor's ingredient name. Returns at most `limit` known ingredients,
-   best first, for a dropdown under the field.
-
-   IT MATCHES THE NAME, NOT THE KEY. It used to test `key.includes(text)`,
-   which was the same thing while the key WAS the name. Once ingredients got
-   minted ids ("ing_c45b0s82"), every catalog ingredient stopped matching
-   anything a person could type, and the dropdown only ever offered hand-added
-   extras that never became ingredients — on a real household, close to
-   nothing. The unit tests kept passing because their fixtures used name keys.
-
-   RANKED, BECAUSE ONLY THE FIRST FEW ROWS GET READ. Four tiers:
-     1. the name starts with what was typed        "chi"   -> Chicken breast
-     2. every typed word starts a word in the name "onion" -> Yellow onion,
-        in any order, a plural forgiven             "tomatoes" -> Tomato
-     3. what was typed appears anywhere            "milk"  -> Buttermilk
-        (three letters or more — "c" matching the middle of Broccoli is noise)
-   then, within a tier, the ingredient more recipes use (`uses`, key ->
-   count), then the shorter name, then A-Z. Usage is what separates "Chicken
-   breast" from "Chickpeas" when two letters match both.
-
-   An exact match is still offered when there are others beside it, and
-   hidden when it is the only one — there is nothing left to pick.
-
-   ONE COPY FOR BOTH BOXES. Both steer you onto an existing ingredient rather
-   than forking a spelling variant into its own row, so they have to agree
-   about what counts as a match. */
 const depluralize = (w) =>
   w.length > 4 && w.endsWith("ies") ? w.slice(0, -3) + "y"
   : w.length > 4 && /(oes|ches|shes|xes|sses)$/.test(w) ? w.slice(0, -2)
@@ -3036,23 +3009,95 @@ const startsWord = (words, t) => {
   const s = depluralize(t);
   return words.some((w) => w.startsWith(t) || w.startsWith(s));
 };
+const squash = (s) => norm(s).replace(/\s+/g, " ");
+
+/* HOW WELL A NAME MATCHES WHAT WAS TYPED: 1 is best, 0 is no match. The one
+   definition every search box in the app uses — the add boxes' dropdowns
+   (ingredientMatches), the Recipes and Plan searches (searchRecipes) and
+   the Pantry search (filterIngredients) — so a word that finds something in
+   one box finds it in all of them.
+     1. the name starts with what was typed        "chi"      -> Chicken breast
+     2. every typed word starts a word in the name "onion red" -> Red onion,
+        in any order, a plural forgiven             "tomatoes" -> Tomato
+     3. what was typed appears anywhere, from three letters on
+                                                    "milk"     -> Buttermilk
+   The three-letter floor is because "c" matching the middle of Broccoli is
+   noise, not a match. */
+export function nameMatchTier(name, query) {
+  const q = squash(query);
+  const n = squash(name);
+  if (!q || !n) return 0;
+  if (n.startsWith(q)) return 1;
+  const nw = n.split(" ");
+  if (q.split(" ").every((t) => startsWord(nw, t))) return 2;
+  if (q.length >= 3 && n.includes(q)) return 3;
+  return 0;
+}
+
+/* TYPE-AHEAD FOR THE ADD BOXES — the List tab's "Add an item", the recipe
+   editor's ingredient name and the Pantry's "Add an ingredient". Returns at
+   most `limit` known ingredients, best first, for a dropdown under the field.
+
+   IT MATCHES THE NAME, NOT THE KEY. It used to test `key.includes(text)`,
+   which was the same thing while the key WAS the name. Once ingredients got
+   minted ids ("ing_c45b0s82"), every catalog ingredient stopped matching
+   anything a person could type, and the dropdown only ever offered hand-added
+   extras that never became ingredients — on a real household, close to
+   nothing. The unit tests kept passing because their fixtures used name keys.
+
+   RANKED BY nameMatchTier, because only the first few rows get read; within a
+   tier, the ingredient more recipes use (`uses`, key -> count), then the
+   shorter name, then A-Z. Usage is what separates "Chicken breast" from
+   "Chickpeas" when two letters match both.
+
+   An exact match is still offered when there are others beside it, and
+   hidden when it is the only one — there is nothing left to pick.
+
+   ONE COPY FOR EVERY ADD BOX. They all steer you onto an existing ingredient
+   rather than forking a spelling variant into its own row, so they have to
+   agree about what counts as a match. */
 export function ingredientMatches(known, text, limit = 5, uses = null) {
-  const q = norm(text).replace(/\s+/g, " ");
+  const q = squash(text);
   if (!q) return [];
-  const qw = q.split(" ");
   const scored = [];
   for (const k of known) {
-    const n = norm(k.name).replace(/\s+/g, " ");
-    if (!n) continue;
-    let tier = 0;
-    if (n.startsWith(q)) tier = 1;
-    else if (qw.every((t) => startsWord(n.split(" "), t))) tier = 2;
-    else if (q.length >= 3 && n.includes(q)) tier = 3;
-    if (tier) scored.push({ k, tier, n, use: (uses && uses[k.key]) || 0 });
+    const tier = nameMatchTier(k.name, q);
+    if (tier) scored.push({ k, tier, n: squash(k.name), use: (uses && uses[k.key]) || 0 });
   }
   if (scored.length === 1 && scored[0].n === q) return [];
   scored.sort((a, b) => a.tier - b.tier || b.use - a.use || a.n.length - b.n.length || a.n.localeCompare(b.n));
   return scored.slice(0, limit).map((s) => s.k);
+}
+
+/* THE RECIPES TAB'S SEARCH AND THE PLAN TAB'S MEAL PICKER. They were two
+   copies of one line — the whole typed phrase as a substring of the name or
+   of one ingredient — so "chicken rice" found nothing unless some single name
+   held that exact phrase, and "tomatoes" missed every recipe using Tomato.
+
+   A recipe matches on its NAME by nameMatchTier (tiers 1-3), or else when
+   every typed word starts a word in the name or in ANY of its ingredients
+   (4: "chicken rice" finds a stir-fry with both), or else when the typed
+   text appears inside an ingredient name, from three letters (5).
+   Returned best tier first; within a tier the order given is kept, so a
+   caller's A-Z survives. An empty query returns everything, unchanged. */
+export function recipeMatchTier(recipe, query) {
+  const q = squash(query);
+  if (!q) return 1;
+  const byName = nameMatchTier(recipe && recipe.name, q);
+  if (byName) return byName;
+  const ings = asArray(recipe && recipe.ingredients).map((i) => squash(i && i.name)).filter(Boolean);
+  const words = [...squash(recipe && recipe.name).split(" "), ...ings.flatMap((n) => n.split(" "))].filter(Boolean);
+  if (q.split(" ").every((t) => startsWord(words, t))) return 4;
+  if (q.length >= 3 && ings.some((n) => n.includes(q))) return 5;
+  return 0;
+}
+export function searchRecipes(recipes, query) {
+  if (!squash(query)) return asArray(recipes);
+  return asArray(recipes)
+    .map((r, i) => ({ r, i, tier: recipeMatchTier(r, query) }))
+    .filter((x) => x.tier)
+    .sort((a, b) => a.tier - b.tier || a.i - b.i)
+    .map((x) => x.r);
 }
 
 // How many recipes use each ingredient, key -> count. ingredientMatches ranks
@@ -3072,12 +3117,13 @@ export function ingredientUseCounts(data) {
   return counts;
 }
 
-// The Pantry tab's visible rows: search text, one default store, staples
+// The Pantry tab's visible rows: search text (matched as nameMatchTier does,
+// so it agrees with every other search box), one default store, staples
 // only. A-Z order is inherited from `known`; this only hides rows.
 export function filterIngredients(data, known, { query = "", store = "", staplesOnly = false } = {}) {
   const q = norm(query);
   return known.filter(({ key, name }) => {
-    if (q && !norm(name).includes(q)) return false;
+    if (q && !nameMatchTier(name, q)) return false;
     const cfg = normalizeCfg(data.config[key]);
     if (store && cfg.store !== store) return false;
     if (staplesOnly && !cfg.staple) return false;
