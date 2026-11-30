@@ -7,7 +7,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { C, fontDisplay, inputStyle } from "../theme";
 import { Btn, ConfirmDialog, ChoiceDialog, Section, StickyBar, BackToTop, SearchField, SuggestInput, useSticky, FilterMark, HaveNeed } from "../ui";
-import { UNASSIGNED, norm, cap, r2, aisleKey, aisleFor, normalizeCfg, ingredientNames, unitMatches, usedInRecipes, filterIngredients, commonUnitFor, mintIngredientId, normalizeIngredient, ensureIngredientId, ingredientIdByName, mergeIngredients, setIngredientCfg, planIngredientRename, withStapleNeed } from "../lib";
+import { UNASSIGNED, norm, cap, r2, aisleKey, aisleFor, normalizeCfg, ingredientNames, ingredientMatches, ingredientUseCounts, unitMatches, usedInRecipes, filterIngredients, commonUnitFor, mintIngredientId, normalizeIngredient, ensureIngredientId, ingredientIdByName, mergeIngredients, setIngredientCfg, planIngredientRename, withStapleNeed } from "../lib";
 
 // Shopping-list quantity stepper, mirroring the Recipes tab's "unplanned" pill so
 // "how many of this on the list" reads the same everywhere in the app.
@@ -44,6 +44,32 @@ export function PantryTab({ data, update, updateCatalog, isGuest }) {
   );
 
   const activeFilters = (storeFilter ? 1 : 0) + (staplesOnly ? 1 : 0);
+
+  /* THE ADD BOX SAYS WHAT YOU ALREADY HAVE. Adding an exact name was already
+     safe — ensureIngredientId returns the existing id — but "Tomatoes" beside
+     an existing "Tomato" minted a second ingredient, and from then on two
+     rows split the recipes and the list between them. The same ranked matcher
+     as the List's add box (ingredientMatches) offers the near-misses as you
+     type. PICKING ONE ADDS NOTHING: it is already in the Pantry, so it jumps
+     to that row and opens it — clearing the store and staples filters, which
+     could otherwise hide it. Enter with nothing highlighted still adds
+     exactly what was typed; a new name is the point of this box. */
+  const useCounts = useMemo(() => ingredientUseCounts(data), [data]);
+  const addMatches = useMemo(() => ingredientMatches(keys, newItem, 5, useCounts), [keys, newItem, useCounts]);
+  const jumpToItem = (i) => {
+    const k = addMatches[i];
+    if (!k) return;
+    setNewItem("");
+    setStoreFilter("");
+    setStaplesOnly(false);
+    setQuery(k.name);
+    setShowAisles(false);
+    setOpenItem(k.key);
+    setTimeout(() => {
+      const row = document.querySelector(`[data-ingredient-row="${k.key}"]`);
+      if (row) row.scrollIntoView({ block: "center" });
+    }, 0);
+  };
 
   useEffect(() => {
     if (!filterOpen) return;
@@ -328,7 +354,17 @@ export function PantryTab({ data, update, updateCatalog, isGuest }) {
             List tab. */}
         {!isGuest && (
         <div style={{ display: "flex", gap: 8, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 10, padding: 10 }}>
-          <input aria-label="Add an ingredient" placeholder="Item name" value={newItem} onChange={(e) => setNewItem(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addItem()} style={{ ...inputStyle, flex: 1, minWidth: 0 }} />
+          <SuggestInput
+            aria-label="Add an ingredient"
+            placeholder="Item name"
+            value={newItem}
+            onChange={setNewItem}
+            suggestions={addMatches.map((k) => k.name)}
+            onPick={(_, i) => jumpToItem(i)}
+            onKeyDown={(e) => e.key === "Enter" && !e.defaultPrevented && addItem()}
+            wrapStyle={{ flex: 1, minWidth: 0 }}
+            style={{ ...inputStyle, width: "100%", boxSizing: "border-box" }}
+          />
           <Btn kind="primary" onClick={addItem}>Add item</Btn>
         </div>
         )}
@@ -459,7 +495,7 @@ export function PantryTab({ data, update, updateCatalog, isGuest }) {
             const onListUnit = listed ? (listed.unit || "").trim() : "";
             const recipesUsing = usedInRecipes(data, key).map((r) => r.name);
             return (
-              <div key={key} style={{ padding: "10px 2px", borderBottom: `1px dashed ${C.line}` }}>
+              <div key={key} data-ingredient-row={key} style={{ padding: "10px 2px", borderBottom: `1px dashed ${C.line}` }}>
                 {renaming ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <input

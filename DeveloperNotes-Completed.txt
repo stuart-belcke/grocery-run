@@ -4476,3 +4476,60 @@ into the details panel and the name grew.
      NOT TRIED ON A REAL PHONE: iOS momentum scrolling and the rubber-band
      bounce at the bottom of a page both produce small upward scrolls; the
      40px threshold is meant to absorb them.
+
+136. [DONE] THE ADD-ITEM DROPDOWN FOUND NOTHING. Asked for as "improve the
+     suggested items as you type — a drop down of a couple possible
+     matches". The dropdown under the List's "Add an item" box and the
+     recipe editor's ingredient name already existed (items 11 and 15); it
+     just never showed anything a real household had.
+     THE BUG: ingredientMatches compared what you typed against the
+     ingredient's KEY. That was the same as its name until ingredients got
+     minted ids ("ing_c45b0s82"); from then on no catalog ingredient could
+     match, and only hand-added extras that never became ingredients were
+     ever offered. The unit tests stayed green because their fixtures used
+     name keys, and no browser test looked at the name dropdown at all.
+     NOW IT MATCHES THE NAME, RANKED, AT MOST 5. Name starts with what was
+     typed, then every typed word starts a word in the name (any order —
+     "onion red" finds Red onion — with a plural forgiven, "tomatoes" finds
+     Tomato), then the typed text anywhere in the name, but only from three
+     letters ("c" matching the middle of Broccoli is noise). Within a tier:
+     the ingredient more recipes use (ingredientUseCounts), then the shorter
+     name, then A-Z. The List's dropdown also tags a match that is already
+     on this trip's list "on list", since picking that one again is how a
+     second carton gets bought.
+     UNCHANGED: suggests, never restricts; Enter with nothing highlighted
+     still adds exactly what was typed; a lone exact match still hides the
+     list.
+     PANTRY'S "ADD AN INGREDIENT" BOX GOT IT TOO, BEHAVING DIFFERENTLY.
+     An exact name was already safe there (ensureIngredientId returns the
+     existing id), but "Tomatoes" beside "Tomato" minted a second
+     ingredient. Same matcher; PICKING ONE ADDS NOTHING — the ingredient
+     already exists, so it clears the box, clears the store and staples
+     filters, searches for it and opens its row. Enter with nothing
+     highlighted adds the typed name as before. SuggestInput (ui.jsx)
+     grew an `onPick` for this; an Enter that picks calls preventDefault
+     so the box's own Enter-to-add can tell the two apart.
+     AND THE THREE FILTERING SEARCHES — Recipes, the Plan tab's meal picker
+     and the Pantry's search — now match the same way. Each wanted the whole
+     typed phrase as one substring: "chicken rice" found nothing on the
+     shipped catalog (no single name holds the phrase), "tomatoes" missed
+     Tomato. nameMatchTier in lib.js is the one definition of a name match
+     every box uses. searchRecipes, which replaced two copied lines in
+     MealsTab and WeekTab, matches the name first, then every word across
+     the name and the ingredients, then inside an ingredient from three
+     letters — name matches listed first, A-Z kept within each. On the
+     shipped catalog "chicken rice" now finds 3, "garlic lemon" 7 (both 0
+     before). DELIBERATE NARROWING: one or two letters now only match at
+     the start of a word — "re" no longer finds Bread. Settings' help
+     search already wanted every word, and was left alone.
+     TESTED: six unit tests on id keys; namesuggest.spec drives all three boxes
+     on smallCatalog (which IS id-keyed), and asserts on what was persisted
+     after a round trip that picking a suggestion attaches the add to the
+     existing ingredient id rather than minting a second one.
+     It also checks that a Pantry pick adds no ingredient and opens the row,
+     and that Enter there still adds a new name. Mutation-tested: matching
+     the key again fails 5 unit tests and the 3 List/recipe browser tests;
+     dropping the Pantry's onPick fails its pick test; restoring the old
+     whole-phrase searches fails the 3 browser tests for them, and dropping
+     the across-name-and-ingredients step fails 2 unit tests.
+     NOT TRIED ON A REAL PHONE.

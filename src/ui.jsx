@@ -518,13 +518,19 @@ export function InfoDot({ label, children }) {
    just finished typing is noise.
 
    Takes its suggestions as a prop rather than reaching for app data, so this
-   file stays free of anything that knows what a unit or an ingredient is. */
-export function SuggestInput({ value, onChange, suggestions = [], style, wrapStyle, ...rest }) {
+   file stays free of anything that knows what a unit or an ingredient is.
+
+   `onPick`, when given, is called INSTEAD of filling the field — for a box
+   where choosing an existing entry means "take me to it", not "type this".
+   An Enter that picks calls preventDefault before the caller's onKeyDown
+   runs, so the caller can tell a pick from a submit by e.defaultPrevented. */
+export function SuggestInput({ value, onChange, onPick, suggestions = [], style, wrapStyle, ...rest }) {
   const [open, setOpen] = useState(false);
   const [idx, setIdx] = useState(-1);
   const show = open && suggestions.length > 0;
   const pick = (u) => {
-    onChange(u);
+    if (onPick) onPick(u, suggestions.indexOf(u));
+    else onChange(u);
     setOpen(false);
     setIdx(-1);
   };
